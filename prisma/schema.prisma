@@ -11,3 +11,349 @@ generator client {
 datasource db {
   provider = "postgresql"
 }
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  password      String?
+  role          UserRole  @default(LEARNER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  accounts       Account[]
+  sessions       Session[]
+  creatorProfile CreatorProfile?
+  enrollments    Enrollment[]
+  progress       UserProgress[]
+  submissions    Submission[]
+  quizAttempts   QuizAttempt[]
+  purchases      Purchase[]
+  reviews        SpaceReview[]
+  stripeCustomerId String? @unique
+  @@map("users")
+}
+
+enum UserRole {
+  LEARNER
+  CREATOR
+  ADMIN
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model CreatorProfile {
+  id         String  @id @default(cuid())
+  userId     String  @unique
+  bio        String? @db.Text
+  isVerified Boolean @default(false)
+  isFounder  Boolean @default(false)
+  stripeAccountId String?  @unique
+  stripeOnboarded Boolean  @default(false)
+  commissionRate  Float    @default(0.15)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user   User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  spaces Space[]
+  @@map("creator_profiles")
+}
+
+model Space {
+  id              String      @id @default(cuid())
+  creatorId       String
+  title           String
+  slug            String      @unique
+  description     String?     @db.Text
+  thumbnailUrl    String?
+  status          SpaceStatus @default(DRAFT)
+  initialState    String? @db.Text
+  targetState     String? @db.Text
+  durationEstimate Int?
+  pricingModel PricingModel @default(ONE_TIME)
+  price        Int          @default(0)
+  currency     String       @default("EUR")
+  category String?
+  tags     String[]   @default([])
+  level    SpaceLevel @default(BEGINNER)
+  language String     @default("fr")
+  enrollmentCount Int   @default(0)
+  completionRate  Float @default(0)
+  avgRating       Float?
+  submittedAt DateTime?
+  publishedAt DateTime?
+  reviewNotes String?   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  creator     CreatorProfile @relation(fields: [creatorId], references: [id])
+  modules     Module[]
+  enrollments Enrollment[]
+  purchases   Purchase[]
+  reviews     SpaceReview[]
+  @@map("spaces")
+}
+
+enum SpaceStatus {
+  DRAFT
+  SUBMITTED
+  PUBLISHED
+  ARCHIVED
+}
+enum PricingModel {
+  FREE
+  ONE_TIME
+  SUBSCRIPTION
+  FREEMIUM
+}
+enum SpaceLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+}
+
+model Module {
+  id          String     @id @default(cuid())
+  spaceId     String
+  title       String
+  description String?    @db.Text
+  type        ModuleType @default(LEARNING)
+  order       Int
+  isFree      Boolean    @default(false)
+  isOptional  Boolean    @default(false)
+  durationMin Int?
+  objective   String?    @db.Text
+  unlockConditions Json?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  space        Space          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  nodes        ContentNode[]
+  progress     UserProgress[]
+  submissions  Submission[]
+  quizAttempts QuizAttempt[]
+  quiz         Quiz?
+  @@map("modules")
+}
+
+enum ModuleType {
+  LEARNING
+  REFLECTION
+  ACTION
+  QUIZ
+  PRODUCTION
+  DECISION
+  COACHING
+}
+
+model ContentNode {
+  id       String   @id @default(cuid())
+  moduleId String
+  type     NodeType
+  order    Int
+  title    String?
+  content  Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  @@map("content_nodes")
+}
+
+enum NodeType {
+  TEXT
+  VIDEO
+  AUDIO
+  PDF
+  EMBED
+  IMAGE
+  DOWNLOAD
+}
+
+model Enrollment {
+  id          String           @id @default(cuid())
+  userId      String
+  spaceId     String
+  status      EnrollmentStatus @default(ACTIVE)
+  startedAt   DateTime         @default(now())
+  completedAt DateTime?
+  totalTimeMin   Int      @default(0)
+  lastAccessedAt DateTime @default(now())
+  currentStreak  Int      @default(0)
+  longestStreak  Int      @default(0)
+  certificateId  String? @unique
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  space Space @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  @@unique([userId, spaceId])
+  @@map("enrollments")
+}
+
+enum EnrollmentStatus {
+  ACTIVE
+  COMPLETED
+  ABANDONED
+  REFUNDED
+}
+
+model UserProgress {
+  id           String         @id @default(cuid())
+  userId       String
+  moduleId     String
+  status       ProgressStatus @default(LOCKED)
+  startedAt    DateTime?
+  completedAt  DateTime?
+  timeSpentMin Int            @default(0)
+  attempts     Int            @default(0)
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  @@unique([userId, moduleId])
+  @@map("user_progress")
+}
+
+enum ProgressStatus {
+  LOCKED
+  AVAILABLE
+  IN_PROGRESS
+  COMPLETED
+  MASTERED
+}
+
+model Quiz {
+  id               String  @id @default(cuid())
+  moduleId         String  @unique
+  passingScore     Int     @default(80)
+  maxAttempts      Int?
+  shuffleQuestions Boolean @default(false)
+  questions QuizQuestion[]
+  attempts  QuizAttempt[]
+  module Module @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  @@map("quizzes")
+}
+
+model QuizQuestion {
+  id           String       @id @default(cuid())
+  quizId       String
+  type         QuestionType @default(SINGLE_CHOICE)
+  text         String       @db.Text
+  order        Int
+  points       Int          @default(1)
+  options      Json
+  quiz Quiz @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  @@map("quiz_questions")
+}
+
+enum QuestionType {
+  SINGLE_CHOICE
+  MULTIPLE_CHOICE
+  TRUE_FALSE
+  SHORT_ANSWER
+}
+
+model QuizAttempt {
+  id          String   @id @default(cuid())
+  userId      String
+  moduleId    String
+  quizId      String
+  score       Float
+  passed      Boolean
+  answers     Json
+  attemptedAt DateTime @default(now())
+  user   User   @relation(fields: [userId], references: [id])
+  module Module @relation(fields: [moduleId], references: [id])
+  quiz   Quiz   @relation(fields: [quizId], references: [id])
+  @@map("quiz_attempts")
+}
+
+model Submission {
+  id          String           @id @default(cuid())
+  userId      String
+  moduleId    String
+  content     String?          @db.Text
+  fileUrl     String?
+  linkUrl     String?
+  status      SubmissionStatus @default(PENDING)
+  feedback    String?          @db.Text
+  reviewedAt  DateTime?
+  submittedAt DateTime         @default(now())
+  user   User   @relation(fields: [userId], references: [id])
+  module Module @relation(fields: [moduleId], references: [id])
+  @@map("submissions")
+}
+
+enum SubmissionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  NEEDS_REVISION
+}
+
+model Purchase {
+  id                    String         @id @default(cuid())
+  userId                String
+  spaceId               String
+  amount                Int
+  currency              String         @default("EUR")
+  status                PurchaseStatus @default(PENDING)
+  stripePaymentIntentId String?        @unique
+  stripeSessionId       String?        @unique
+  stripeTransferId      String?        @unique
+  creatorAmount         Int?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user  User  @relation(fields: [userId], references: [id])
+  space Space @relation(fields: [spaceId], references: [id])
+  @@map("purchases")
+}
+
+enum PurchaseStatus {
+  PENDING
+  COMPLETED
+  REFUNDED
+  FAILED
+}
+
+model SpaceReview {
+  id                   String  @id @default(cuid())
+  spaceId              String
+  userId               String
+  rating               Int
+  comment              String? @db.Text
+  completionPercentage Float?
+  transformationScore  Int?
+  wouldRecommend       Boolean @default(true)
+  createdAt DateTime @default(now())
+  space Space @relation(fields: [spaceId], references: [id])
+  user  User  @relation(fields: [userId], references: [id])
+  @@unique([userId, spaceId])
+  @@map("space_reviews")
+}
